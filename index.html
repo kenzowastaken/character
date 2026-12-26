@@ -1,0 +1,749 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Avatar Playground</title>
+<meta name="claude:search" content="A 3D avatar posing and emote game. Upload a VRM, FBX or GLB character (such as a VRChat avatar), play emotes like Wave, Dance and Backflip, change facial expressions and hand gestures, and drag joints to bend it.">
+<style>
+/* layout: full-height 3D stage with a tabbed control deck on the right (below on phones) */
+:root{color-scheme:dark;--bg:#171a2b;--panel:#20243a;--line:#353b5c;--fg:#eef0ff;--dim:#a3a9cc;--hot:#5ee6c5;--pink:#ff7eb6}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.4 "Nunito",system-ui,sans-serif;overflow:hidden}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:100%;height:100%}
+#stage{position:relative;min-width:0;min-height:0;background:radial-gradient(ellipse at 50% 30%,#2e3458,var(--bg) 70%)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#top{position:absolute;top:10px;left:max(16px,env(safe-area-inset-left,0px));right:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#top>*{pointer-events:auto}
+#top select{width:auto;max-width:200px}
+h1{font:700 18px "Fredoka",system-ui,sans-serif;margin:0 6px 0 0}
+#status{position:absolute;bottom:10px;left:16px;right:16px;color:var(--dim);font-size:13px;pointer-events:none}
+#status.err{color:var(--pink)}
+button,.file{font:inherit;font-weight:700;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}
+button:hover,.file:hover{border-color:var(--hot)}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+button.on{background:var(--hot);border-color:var(--hot);color:#10221f}
+.file.main{background:var(--pink);border-color:var(--pink);color:#2b0a1a}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding-right:env(safe-area-inset-right,0px)}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:10px 16px;border-bottom:1px solid var(--line)}
+nav button{padding:8px 2px}
+section{overflow-y:auto;padding:12px 16px 20px;flex:1;min-height:0}
+section button{background:var(--bg)}
+section button.on{background:var(--hot)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px}
+h2{font:600 14px "Fredoka",system-ui,sans-serif;color:var(--dim);margin:4px 0 8px}
+label{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;align-items:center;margin:6px 0;font-size:13px}
+label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--hot)}
+p{color:var(--dim);font-size:13px;margin:8px 0}
+select,textarea{width:100%;min-width:0;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px}
+textarea{height:160px;margin-top:8px}
+@media (pointer:coarse){select{min-height:40px;font-size:16px}}
+nav button{overflow:hidden;font-size:13px}
+summary{cursor:pointer;font-weight:700;margin:8px 0}
+button,.file{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+input[type=range]{touch-action:pan-y}
+section{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+@media (pointer:coarse){button,.file{min-height:44px}.file{display:flex!important;align-items:center;justify-content:center}input[type=range]{height:36px}input[type=checkbox]{width:24px;height:24px}summary{padding:10px 0}}
+@media (max-width:760px) and (orientation:portrait){#app{grid-template-columns:100%;grid-template-rows:minmax(0,56%) minmax(0,44%)}aside{border-left:0;border-top:1px solid var(--line);padding-right:0}nav{padding-block:6px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:760px),(max-height:500px){h1{display:none}#top{gap:6px}#top button,#top .file{padding-inline:12px}#status{font-size:12px;bottom:6px}}
+@media (max-height:500px){#app{grid-template-columns:minmax(0,1fr) min(320px,45%);grid-template-rows:100%}nav{padding-block:4px}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@400;700&display=swap">
+
+<div id="app">
+ <div id="stage">
+  <canvas id="c"></canvas>
+  <div id="top">
+   <h1>Avatar Playground</h1>
+   <label class="file main" style="display:block;margin:0">Upload avatar<input id="avatar" type="file" multiple></label>
+   <select id="modelPick" aria-label="Model inside the package" hidden></select>
+   <button id="reset">Reset pose</button>
+   <button id="dots" class="on">Joint dots</button>
+  </div>
+  <div id="status" role="status">Loading 3D engine…</div>
+ </div>
+ <aside>
+  <nav><button data-tab="emotes" class="on">Emotes</button><button data-tab="face">Face</button><button data-tab="hands">Hands</button><button data-tab="pose">Bend</button><button data-tab="bones">Bones</button></nav>
+  <section id="emotes">
+   <div class="grid" id="emoteBtns"></div>
+   <label><span>Speed</span><input id="speed" type="range" min="0.2" max="2" step="0.05" value="1"></label>
+   <h2>Your own animations</h2>
+   <label class="file" style="display:block">Add FBX or GLB animation<input id="anim" type="file" multiple></label>
+   <div class="grid" id="animBtns" style="margin-top:8px"></div>
+   <p>The built-in emotes are copies of VRChat's default set made for this game, so they won't match frame for frame. For exact moves, export the animation from Unity as FBX (with its skeleton) and add it here. Mixamo FBX files also work.</p>
+   <details><summary>How to get your VRChat avatar in</summary>
+    <p>Upload the avatar's <b>.unitypackage</b> as it is. The page opens it and picks out the model, textures and bone setup. If it has several models, choose one at the top.</p>
+    <p>Or export a <b>.vrm</b> from Unity with the free UniVRM package (closest to how it looks), or upload the <b>.fbx</b> with its textures.</p>
+    <p>VRChat's compiled .vrca files can't be opened.</p>
+    <p>Only use avatars you own or are allowed to use. Your files stay on your device.</p>
+   </details>
+  </section>
+  <section id="face" hidden>
+   <div class="grid" id="faceBtns"></div>
+   <label><span>Auto blink</span><input id="blink" type="checkbox" checked style="justify-self:start"></label>
+   <label><span>Talking mouth</span><input id="talk" type="checkbox" style="justify-self:start"></label>
+   <h2 id="shapeTitle"></h2><div id="shapes"></div>
+  </section>
+  <section id="hands" hidden>
+   <h2>Left hand</h2><div class="grid" id="handL"></div>
+   <h2>Right hand</h2><div class="grid" id="handR"></div>
+   <p id="handNote"></p>
+  </section>
+  <section id="pose" hidden>
+   <p>Drag a dot on the avatar to bend that joint. Drag empty space to turn the view. Pinch or scroll to zoom.</p>
+   <h2>Whole body</h2><div id="body"></div>
+   <h2 id="selName">No joint selected</h2><div id="joint"></div>
+  </section>
+  <section id="bones" hidden>
+   <p>If a limb doesn't move, or the wrong part moves, choose the right bone here.</p>
+   <div id="boneList"><p>Upload an avatar first.</p></div>
+   <button id="copyBones" hidden>Copy bone names</button>
+   <textarea id="boneNames" hidden readonly aria-label="Bone names"></textarea>
+  </section>
+ </aside>
+</div>
+
+<script>self.createImageBitmap=undefined /* textures load through <img>, which the page sandbox allows */</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.3.3/lib/three-vrm.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {TGALoader} from 'three/addons/loaders/TGALoader.js';
+import {VRMLoaderPlugin,VRMUtils} from '@pixiv/three-vrm';
+
+const $=id=>document.getElementById(id), V=THREE.Vector3, Q=THREE.Quaternion, D2R=Math.PI/180;
+const say=(t,err)=>{$('status').textContent=t;$('status').classList.toggle('err',!!err)};
+const renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:true,alpha:true});
+const touch=matchMedia('(pointer:coarse)').matches;
+renderer.setPixelRatio(Math.min(devicePixelRatio,touch?1.5:2));
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(32,1,.05,100);
+camera.position.set(0,1.15,4.2);
+const orbit=new OrbitControls(camera,renderer.domElement);orbit.target.set(0,.9,0);orbit.minDistance=.6;orbit.maxDistance=12;orbit.enableDamping=true;
+scene.add(new THREE.HemisphereLight(0xffffff,0x555577,1.7));
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(1,2,3);scene.add(sun);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(1.3,64),new THREE.MeshBasicMaterial({color:0x5ee6c5,transparent:true,opacity:.1}));
+floor.rotation.x=-Math.PI/2;scene.add(floor);
+const ring=new THREE.Mesh(new THREE.RingGeometry(1.28,1.31,64),new THREE.MeshBasicMaterial({color:0x5ee6c5}));ring.rotation.x=-Math.PI/2;scene.add(ring);
+
+/* ---------- humanoid bones ---------- */
+const FINGERS=['Thumb','Index','Middle','Ring','Little'], SEG=['Proximal','Intermediate','Distal'];
+const BONES=['hips','spine','chest','upperChest','neck','head'];
+for(const s of ['left','right']){
+  BONES.push(s+'Shoulder',s+'UpperArm',s+'LowerArm',s+'Hand',s+'UpperLeg',s+'LowerLeg',s+'Foot',s+'Toes');
+  for(const f of FINGERS)for(const g of SEG)BONES.push(s+f+g);
+}
+const PARENT={spine:'hips',chest:'spine',upperChest:'chest',neck:'upperChest',head:'neck'};
+for(const s of ['left','right']){
+  Object.assign(PARENT,{[s+'Shoulder']:'upperChest',[s+'UpperArm']:s+'Shoulder',[s+'LowerArm']:s+'UpperArm',[s+'Hand']:s+'LowerArm',[s+'UpperLeg']:'hips',[s+'LowerLeg']:s+'UpperLeg',[s+'Foot']:s+'LowerLeg',[s+'Toes']:s+'Foot'});
+  for(const f of FINGERS)SEG.forEach((g,i)=>PARENT[s+f+g]=i?s+f+SEG[i-1]:s+'Hand');
+}
+const armSide=n=>/^(left|right)(UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Little)/.exec(n)?.[1];
+
+/* find bones by name on FBX/GLB rigs (Unity, Blender, Mixamo naming) */
+function mapByName(root){
+  let skinned=false;root.traverse(o=>{if(o.isSkinnedMesh)skinned=true});
+  // unskinned part rigs use the meshes themselves as their bones
+  const list=[];root.traverse(o=>{if(o.name&&(!o.isMesh||!skinned))list.push(o)});
+  const info=list.map(o=>{
+    let n=(o.userData.name||o.name).replace(/^.*[:|]/,'').replace(/^mixamorig\d*/i,'').replace(/^J_(Bip|Adj|Sec)_(C_)?/i,'')
+      .replace(/^(bip0*\d*|valvebiped[._]bip\d*|cc_base|def|armature|rig|bone|jnt|b)[\s_.\-]+/i,'').replace(/[\s_.\-](jnt|joint|bone)$/i,'')
+      .replace(/左/,'_L_').replace(/右/,'_R_').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase();
+    let side=/(^|[\s_.\-])(l|left)($|[\s_.\-\d])|left/.test(n)?'left':/(^|[\s_.\-])(r|right)($|[\s_.\-\d])|right/.test(n)?'right':'';
+    n=n.replace(/left|right/g,'').replace(/(^|[\s_.\-])[lr](?=$|[\s_.\-])/g,'$1').replace(/[\s_.\-]/g,'');
+    return {o,side,n};
+  });
+  const m={};
+  // outfits often carry a second copy of the skeleton: keep to the biggest one
+  const size=o=>{let c=0;o.traverse(()=>c++);return c};
+  const find=(key,side,re)=>{const hits=info.filter(i=>i.side===side&&re.test(i.n));
+    const hit=key==='hips'?hits.sort((a,b)=>size(b.o)-size(a.o))[0]:hits.find(i=>m.hips&&under(i.o,m.hips))||hits[0];
+    if(hit)m[key]=hit.o};
+  find('hips','',/^(hips?|pelvis|lowertorso|腰|下半身)$/);find('spine','',/^(spine0?1?|上半身)$/);find('chest','',/^(chest|spine0?[12]|uppertorso|上半身2)$/);
+  find('upperChest','',/^(upperchest|spine0?[23])$/);find('neck','',/^(neck0?1?|首)$/);find('head','',/^(head|頭)$/);
+  if(m.upperChest===m.chest)delete m.upperChest;
+  for(const s of ['left','right']){
+    find(s+'Shoulder',s,/^(shoulder|clavicle|collar|肩)$/);find(s+'UpperArm',s,/^(upperarm|uparm|arm|arm0?1|腕)$/);find(s+'LowerArm',s,/^(lowerarm|forearm|loarm|elbow|ひじ)$/);
+    find(s+'Hand',s,/^(hand|wrist|手首)$/);find(s+'UpperLeg',s,/^(upperleg|upleg|thigh|足)$/);find(s+'LowerLeg',s,/^(lowerleg|loleg|leg|shin|calf|knee|ひざ)$/);
+    find(s+'Foot',s,/^(foot|ankle|足首)$/);find(s+'Toes',s,/^(toes?|toebase)$/);
+    for(const f of FINGERS){const name=f==='Little'?'(little|pinky|pinkie)':f.toLowerCase();
+      SEG.forEach((g,i)=>find(s+f+g,s,new RegExp(`^(hand)?${name}(finger)?(0?${i+1}|${g.toLowerCase()})$`)));}
+  }
+  return m;
+}
+
+/* When names don't help, read the skeleton's shape: two legs go down from the hips, two arms branch off the chest. */
+function guessByShape(root){
+  root.updateMatrixWorld(true);
+  const all=new Set();root.traverse(o=>{if(o.isBone)all.add(o)});
+  if(all.size<8)return {};
+  const P=new Map([...all].map(o=>[o,o.getWorldPosition(new V())]));
+  const ys=[...P.values()].map(p=>p.y), min=Math.min(...ys), H=Math.max(...ys)-min||1, mid=(()=>{const x=[...P.values()].map(p=>p.x);return (Math.max(...x)+Math.min(...x))/2})();
+  const kids=o=>o.children.filter(c=>all.has(c));
+  const sub=o=>[o,...kids(o).flatMap(sub)];
+  const reach=(o,f)=>Math.max(...sub(o).map(b=>f(P.get(b))));
+  const low=p=>-(p.y-min)/H, out=p=>Math.abs(p.x-mid)/H;
+  const isLeg=c=>reach(c,low)>-.15&&(P.get(c).y-min)/H>.2;
+  const depth=o=>o.parent?1+depth(o.parent):0;
+  const hips=[...all].filter(o=>kids(o).filter(isLeg).length>=2&&kids(o).some(c=>reach(c,p=>(p.y-min)/H)>.75)).sort((a,b)=>depth(b)-depth(a))[0];
+  if(!hips)return {};
+  const m={hips};
+  const best=(list,f)=>list.sort((a,b)=>f(b)-f(a))[0];
+  // the path from a bone to the descendant that scores highest
+  const path=(o,f)=>{const end=best(sub(o),b=>f(P.get(b))),r=[];for(let b=end;b&&b!==o.parent;b=b.parent)r.unshift(b);return r};
+  const legs=kids(hips).filter(isLeg).sort((a,b)=>sub(b).length-sub(a).length).slice(0,2).sort((a,b)=>reach(b,p=>p.x)-reach(a,p=>p.x));
+  let forward=0;
+  legs.forEach((leg,i)=>{const s=i?'right':'left',c=path(leg,low).filter(b=>!/twist|end|ik/i.test(b.name));
+    if(c.length<3)return;
+    const foot=c.findIndex((b,j)=>j>=2&&(P.get(b).y-min)/H<.12), f=foot<0?c.length-1:foot;
+    m[s+'UpperLeg']=c[0];m[s+'LowerLeg']=c[Math.max(1,Math.floor(f/2))];m[s+'Foot']=c[f];
+    if(c[f+1]){m[s+'Toes']=c[f+1];forward+=P.get(c[f+1]).z-P.get(c[f]).z}
+  });
+  const isArm=c=>reach(c,out)>.22;
+  const chest=sub(hips).filter(o=>o!==hips&&kids(o).filter(isArm).length>=2).sort((a,b)=>depth(a)-depth(b))[0];
+  if(!chest)return m;
+  const spine=[];for(let b=chest;b&&b!==hips;b=b.parent)spine.unshift(b);
+  if(spine.length>2){m.spine=spine[0];m.chest=spine[1];m.upperChest=chest}else{m.spine=spine[0];if(spine[1])m.chest=spine[1]}
+  const head=kids(chest).filter(c=>!isArm(c)).sort((a,b)=>reach(b,p=>p.y)-reach(a,p=>p.y))[0];
+  if(head){const c=path(head,p=>p.y-out(p)*H);if(c.length>1){m.neck=c[0];m.head=c[1]}else m.head=c[0]}
+  const arms=kids(chest).filter(isArm).sort((a,b)=>sub(b).length-sub(a).length).slice(0,2).sort((a,b)=>reach(b,p=>p.x)-reach(a,p=>p.x));
+  arms.forEach((arm,i)=>{const s=i?'right':'left';
+    let c=path(arm,out);
+    const h=c.findIndex((b,j)=>j>1&&kids(b).length>=3); if(h>0)c=c.slice(0,h+1);
+    c=c.filter(b=>!/twist/i.test(b.name));
+    if(c.length>=4){m[s+'Shoulder']=c[0];c=c.slice(1)}
+    if(c.length>=3){m[s+'UpperArm']=c[0];m[s+'LowerArm']=c[1];m[s+'Hand']=c[c.length-1>2&&h<0?2:c.length-1]}
+  });
+  // a model facing backwards has its left side on the other side
+  if(forward<-.001){const sw={};for(const [k,v] of Object.entries(m))sw[k.startsWith('left')?'right'+k.slice(4):k.startsWith('right')?'left'+k.slice(5):k]=v;return sw}
+  return m;
+}
+const CORE=['hips','spine','chest','head','leftUpperArm','leftLowerArm','leftHand','rightUpperArm','rightLowerArm','rightHand','leftUpperLeg','leftLowerLeg','leftFoot','rightUpperLeg','rightLowerLeg','rightFoot'];
+function findBones(root){
+  const m=mapByName(root), limbs=CORE.filter(n=>!['chest','spine'].includes(n)&&!m[n]);
+  if(!limbs.length)return m;
+  const g=guessByShape(root);
+  // if most names failed, the shape is more trustworthy than the few matches
+  if(limbs.length>5&&g.hips&&CORE.filter(n=>g[n]).length>=12)return g;
+  const used=new Set(Object.values(m));
+  for(const [k,v] of Object.entries(g))if(!m[k]&&!used.has(v))m[k]=v;
+  return m;
+}
+
+const under=(o,a)=>{for(;o;o=o.parent)if(o===a)return true;return false};
+/* Some exports have loose limbs or a separate skeleton per outfit. Join them so nothing is left behind. */
+function repairRig(root,map){
+  root.updateMatrixWorld(true);
+  for(const n of BONES){const o=map[n];if(!o)continue;
+    let p=PARENT[n];while(p&&!map[p])p=PARENT[p];
+    if(p&&!under(o,map[p])&&!under(map[p],o))map[p].attach(o);
+  }
+  if(!map.hips)return 0;
+  const key=o=>o.userData.name||o.name, main=new Map(), mine=new Set(Object.values(map));
+  for(const o of mine)main.set(key(o),o);
+  map.hips.traverse(o=>{mine.add(o);if(!o.isMesh&&!main.has(key(o)))main.set(key(o),o)});
+  const twins=new Map();
+  root.traverse(o=>{if(o.isBone&&!mine.has(o)&&main.has(key(o)))twins.set(o,main.get(key(o)))});
+  if(!twins.size)return 0;
+  root.traverse(mesh=>{if(!mesh.isSkinnedMesh)return;
+    const bones=[...mesh.skeleton.bones], inv=mesh.skeleton.boneInverses.map(m=>m.clone());
+    bones.forEach((t,i)=>{const to=twins.get(t);if(!to)return;
+      inv[i].premultiply(t.matrixWorld).premultiply(to.matrixWorld.clone().invert());bones[i]=to});
+    mesh.bind(new THREE.Skeleton(bones,inv),mesh.bindMatrix);
+  });
+  // skirt, hair and other extra bones move over to the main skeleton
+  for(const [t,to] of twins)for(const c of [...t.children])if(!twins.has(c))to.attach(c);
+  return twins.size;
+}
+
+/* A rig remembers the rest pose, so one set of rotations works on any skeleton.
+   Rotations are written for a T-posed avatar facing +Z. */
+function makeRig(root,map){
+  root.updateMatrixWorld(true);
+  const wp=o=>o.getWorldPosition(new V());
+  if(map.leftUpperArm&&map.rightUpperArm&&wp(map.leftUpperArm).x<wp(map.rightUpperArm).x){root.rotation.y+=Math.PI;root.updateMatrixWorld(true)}
+  const bones={};
+  for(const n of BONES){const o=map[n];if(!o)continue;
+    let p=PARENT[n];while(p&&!map[p])p=PARENT[p];
+    bones[n]={o,parent:p,local:o.quaternion.clone(),world:o.getWorldQuaternion(new Q()),pos:o.position.clone(),wpos:wp(o)};
+  }
+  const fix={left:new Q(),right:new Q()};
+  for(const s of ['left','right']){const a=bones[s+'UpperArm'],b=bones[s+'LowerArm'];
+    if(a&&b)fix[s].setFromUnitVectors(b.wpos.clone().sub(a.wpos).normalize(),new V(s==='left'?1:-1,0,0));}
+  return {bones,fix};
+}
+
+/* ---------- built-in practice mannequin ---------- */
+function mannequin(){
+  const root=new THREE.Group(), map={};
+  const skin=new THREE.MeshToonMaterial({color:0xc9ccff}), accent=new THREE.MeshToonMaterial({color:0xff7eb6});
+  const world={hips:[0,.92,0],spine:[0,1.03,0],chest:[0,1.16,0],upperChest:[0,1.28,0],neck:[0,1.42,0],head:[0,1.5,0]};
+  for(const [s,k] of [['left',1],['right',-1]]){
+    Object.assign(world,{[s+'Shoulder']:[.05*k,1.37,0],[s+'UpperArm']:[.17*k,1.37,0],[s+'LowerArm']:[.42*k,1.37,0],[s+'Hand']:[.65*k,1.37,0],
+      [s+'UpperLeg']:[.1*k,.9,0],[s+'LowerLeg']:[.1*k,.5,0],[s+'Foot']:[.1*k,.09,0],[s+'Toes']:[.1*k,.03,.12]});
+    FINGERS.forEach((f,i)=>SEG.forEach((g,j)=>{
+      world[s+f+g]=f==='Thumb'?[(.68+j*.025)*k,1.36,.04+j*.022]:[(.73+j*.028)*k,1.37,.033-(i-1)*.022];
+    }));
+  }
+  for(const n of BONES){const o=new THREE.Object3D();o.name=n;map[n]=o;
+    const p=PARENT[n];(p?map[p]:root).add(o);
+    o.position.fromArray(world[n]);if(p)o.position.sub(new V().fromArray(world[p]));}
+  const limb=(bone,to,r,mat=skin)=>{const d=new V().fromArray(to).sub(new V().fromArray(world[bone])),len=d.length();
+    const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,Math.max(len-r,.001),4,12),mat);
+    m.position.copy(d).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new V(0,1,0),d.normalize());map[bone].add(m)};
+  limb('hips',world.spine,.11,accent);limb('spine',world.chest,.1,accent);limb('chest',world.upperChest,.12,accent);limb('upperChest',world.neck,.11,accent);limb('neck',world.head,.04);
+  for(const [s,k] of [['left',1],['right',-1]]){
+    limb(s+'Shoulder',world[s+'UpperArm'],.05,accent);limb(s+'UpperArm',world[s+'LowerArm'],.047);limb(s+'LowerArm',world[s+'Hand'],.038);limb(s+'Hand',[.72*k,1.37,0],.03);
+    limb(s+'UpperLeg',world[s+'LowerLeg'],.072);limb(s+'LowerLeg',world[s+'Foot'],.055);limb(s+'Foot',world[s+'Toes'],.045,accent);limb(s+'Toes',[.1*k,.03,.17],.033,accent);
+    for(const f of FINGERS)SEG.forEach((g,j)=>{const a=world[s+f+g],b=j<2?world[s+f+SEG[j+1]]:f==='Thumb'?[.755*k,1.36,.106]:[a[0]+.026*k,a[1],a[2]];limb(s+f+g,b,.01)});
+  }
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.14,32,24),skin);head.position.y=.12;map.head.add(head);
+  const cv=document.createElement('canvas');cv.width=cv.height=256;const g=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+  const face=new THREE.Mesh(new THREE.SphereGeometry(.141,32,24,Math.PI/2-.9,1.8,Math.PI/2-.8,1.6),new THREE.MeshBasicMaterial({map:tex,transparent:true}));
+  face.position.y=.12;map.head.add(face);
+  let last='';
+  const draw=w=>{
+    const key=JSON.stringify(w);if(key===last)return;last=key;
+    const happy=w.happy||0,angry=w.angry||0,sad=w.sad||0,sur=w.surprised||0;
+    g.clearRect(0,0,256,256);g.strokeStyle=g.fillStyle='#20243a';g.lineWidth=8;g.lineCap='round';
+    for(const [x,shut,k] of [[82,Math.max(w.blink||0,w.winkLeft||0,happy*.9),1],[174,Math.max(w.blink||0,w.winkRight||0,happy*.9),-1]]){
+      if(shut>.5){g.beginPath();g.moveTo(x-18,112);g.quadraticCurveTo(x,112-18*happy,x+18,112);g.stroke()}
+      else{g.beginPath();g.ellipse(x,110,13+sur*5,Math.max(2,(19+sur*7)*(1-shut)),0,0,7);g.fill()}
+      g.beginPath();g.moveTo(x-18,70-angry*8+sad*10-sur*14);g.lineTo(x+18,70-angry*8+sad*10-sur*14+k*(angry*20-sad*18));
+      if(k<0){g.beginPath();g.moveTo(x-18,70-angry*8+sad*10-sur*14-angry*20+sad*18);g.lineTo(x+18,70-angry*8+sad*10-sur*14)}
+      g.stroke();
+    }
+    const open=Math.max(w.aa||0,w.oh||0,sur*.8), wide=w.ee||0, curve=happy*30-sad*22-angry*14+8;
+    g.beginPath();
+    if(open>.08){g.ellipse(128,172,26*(1-(w.oh||0)*.4),5+24*open,0,0,7);g.fill()}
+    else{g.moveTo(98-wide*16,166);g.quadraticCurveTo(128,166+curve,158+wide*16,166);g.stroke()}
+    tex.needsUpdate=true;
+  };
+  return {root,map,draw};
+}
+
+/* ---------- avatar state ---------- */
+let av=null;
+const manual={}, weights={}, shapeVals=new Map(), extra={bend:0,lean:0,twist:0,head:0,stretch:1};
+function setAvatar(root,map,opts={}){
+  const holder=new THREE.Group(), inner=new THREE.Group();inner.add(root);holder.add(inner);
+  // normalise every model to about 1.6 units tall, feet on the floor
+  inner.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(inner,true), h=box.max.y-box.min.y||1.6;
+  inner.scale.setScalar(1.6/h);inner.position.y=-box.min.y*1.6/h;
+  if(av){scene.remove(av.holder);av.holder.traverse(o=>{o.geometry?.dispose();[].concat(o.material||[]).forEach(m=>{m.map?.dispose();m.dispose()})})}
+  scene.add(holder);
+  const joined=repairRig(inner,map);
+  const rig=makeRig(inner,map);
+  const shapes=new Map();
+  root.traverse(o=>{if(o.isMesh){o.frustumCulled=false;if(o.morphTargetDictionary)for(const [n,i] of Object.entries(o.morphTargetDictionary)){if(!shapes.has(n))shapes.set(n,[]);shapes.get(n).push([o,i])}}});
+  let skinned=!!opts.draw;root.traverse(o=>{if(o.isSkinnedMesh)skinned=true});
+  av={holder,inner,rig,shapes,joined,skinned,vrm:opts.vrm,draw:opts.draw};
+  resetPose();buildShapes();buildDots();
+  $('handNote').textContent=rig.bones.leftIndexProximal?'':'This avatar has no finger bones that could be found.';
+}
+
+/* ---------- emotes: time -> rotations in degrees ---------- */
+const sin=Math.sin, cl=x=>Math.min(1,Math.max(0,x)), ease=x=>x*x*(3-2*x);
+const base=t=>({leftUpperArm:[0,0,-73],rightUpperArm:[0,0,73],leftLowerArm:[0,-8,0],rightLowerArm:[0,8,0],chest:[sin(t*1.8)*1.5,0,0],head:[0,sin(t*.6)*4,0]});
+const EMOTES={
+ Idle:{f:t=>base(t)},
+ Wave:{f:t=>({...base(t),rightUpperArm:[0,0,-10],rightLowerArm:[0,0,-78+sin(t*9)*28],rightHand:[0,0,sin(t*9)*10],head:[0,0,-7]})},
+ Clap:{f:t=>{const c=(sin(t*13)+1)/2;return{...base(t),leftUpperArm:[0,-62-c*10,-52],rightUpperArm:[0,62+c*10,52],leftLowerArm:[0,-58-c*14,0],rightLowerArm:[0,58+c*14,0],head:[5,0,0]}}},
+ Point:{f:t=>({...base(t),rightUpperArm:[0,88,0],rightLowerArm:[0,3,0],spine:[0,8,0],head:[0,-6,0]}),hand:{right:'Point'}},
+ Cheer:{f:t=>{const b=Math.abs(sin(t*6));return{...base(t),leftUpperArm:[0,0,55+b*20],rightUpperArm:[0,0,-55-b*20],leftLowerArm:[0,0,35-b*30],rightLowerArm:[0,0,-35+b*30],head:[-14,0,0],jump:b*.14,leftLowerLeg:[(1-b)*25,0,0],rightLowerLeg:[(1-b)*25,0,0],leftUpperLeg:[-(1-b)*13,0,0],rightUpperLeg:[-(1-b)*13,0,0]}},hand:{left:'Fist',right:'Fist'}},
+ Dance:{f:t=>{const a=sin(t*5),b=Math.abs(sin(t*5));return{hips:[0,a*18,a*7],spine:[0,-a*8,-a*9],chest:[b*6,0,-a*4],head:[b*9,a*14,a*8],
+   leftUpperArm:[0,-35,-35+a*45],rightUpperArm:[0,35,35+a*45],leftLowerArm:[0,-70-a*25,0],rightLowerArm:[0,70-a*25,0],
+   leftUpperLeg:[-b*18-cl(a)*15,0,4],rightUpperLeg:[-b*18-cl(-a)*15,0,-4],leftLowerLeg:[b*34+cl(a)*25,0,0],rightLowerLeg:[b*34+cl(-a)*25,0,0]}}},
+ Backflip:{dur:1.9,f:t=>{const crouch=t<.45?sin(cl(t/.45)*Math.PI/2):t<.65?1-(t-.45)/.2:t>1.4?sin(cl((t-1.4)/.5)*Math.PI):0,p=cl((t-.55)/.9),tuck=sin(p*Math.PI),arms=t<.45?-73:p<1?60:-73;
+   return{hips:[-360*ease(p),0,0],jump:sin(p*Math.PI)*.85,air:p>0&&p<1,spine:[crouch*22+tuck*30,0,0],leftUpperLeg:[-crouch*65-tuck*105,0,0],rightUpperLeg:[-crouch*65-tuck*105,0,0],leftLowerLeg:[crouch*100+tuck*120,0,0],rightLowerLeg:[crouch*100+tuck*120,0,0],leftFoot:[-crouch*35,0,0],rightFoot:[-crouch*35,0,0],leftUpperArm:[0,0,arms],rightUpperArm:[0,0,-arms]}}},
+ 'Sad kick':{f:t=>{const k=Math.pow(cl(sin(t*2.6)),3);return{...base(t),spine:[12,0,0],chest:[10,0,0],neck:[14,0,0],head:[18,sin(t*1.3)*7,0],leftUpperArm:[0,0,-80],rightUpperArm:[0,0,80],rightUpperLeg:[14-k*55,0,0],rightLowerLeg:[35*(1-k),0,0]}},face:'sad'},
+ Die:{dur:1.4,hold:true,f:t=>{const a=ease(cl(t/.5)),b=ease(cl((t-.4)/.7));return{hips:[0,0,88*b],spine:[-12*a*(1-b),0,8*a],head:[-28*a*(1-b),22*b,0],leftUpperArm:[0,0,-73+68*b],rightUpperArm:[0,0,73-55*b],leftLowerArm:[0,-20,0],rightUpperLeg:[-35*a*(1-b),0,-9*b],rightLowerLeg:[65*a*(1-b),0,0],leftUpperLeg:[-15*a*(1-b),0,8*b],leftLowerLeg:[30*a*(1-b),0,0]}}},
+ Sit:{f:t=>({...base(t),leftUpperLeg:[-88,8,0],rightUpperLeg:[-88,-8,0],leftLowerLeg:[88,0,0],rightLowerLeg:[88,0,0],leftUpperArm:[0,-25,-65],rightUpperArm:[0,25,65],leftLowerArm:[0,-50,0],rightLowerArm:[0,50,0]})},
+ 'T-pose':{f:()=>({})}
+};
+let emote='Idle', clip=null, time=0;
+const custom=[];
+function play(name,c){
+  emote=name;clip=c||null;time=0;
+  for(const b of document.querySelectorAll('[data-emote]'))b.classList.toggle('on',b.dataset.emote===name);
+}
+function emoteButton(name,parent,c){
+  const b=document.createElement('button');b.textContent=name;b.dataset.emote=name;b.onclick=()=>play(name,c);$(parent).append(b);return b;
+}
+Object.keys(EMOTES).forEach(n=>emoteButton(n,'emoteBtns'));
+
+/* ---------- hands (VRChat's gesture set) ---------- */
+// curl 0..1 for thumb, index, middle, ring, little
+const GESTURES={Relaxed:[.2,.15,.2,.25,.3],Open:[0,0,0,0,0],Fist:[.8,1,1,1,1],Point:[.8,0,1,1,1],Peace:[.8,0,0,1,1],'Rock n roll':[.8,0,1,1,0],'Finger gun':[0,0,1,1,1],'Thumbs up':[0,1,1,1,1]};
+const hand={left:'Relaxed',right:'Relaxed'};
+for(const [side,id] of [['left','handL'],['right','handR']])for(const n of Object.keys(GESTURES)){
+  const b=document.createElement('button');b.textContent=n;b.classList.toggle('on',n==='Relaxed');
+  b.onclick=()=>{hand[side]=n;for(const o of $(id).children)o.classList.toggle('on',o===b)};$(id).append(b);
+}
+const curlNow={left:[.2,.15,.2,.25,.3],right:[.2,.15,.2,.25,.3]};
+
+/* ---------- face ---------- */
+const FACES={Neutral:{},Happy:{happy:1},Angry:{angry:1},Sad:{sad:1},Surprised:{surprised:1},Wink:{winkLeft:1,happy:.01},'Mouth A':{aa:1},'Mouth O':{oh:1},'Mouth E':{ee:1}};
+// blendshape names seen on VRChat / VRoid / ARKit avatars
+const MATCH={happy:/joy|happy|smile|fun|^にこ|笑/i,angry:/angry|anger|mad|怒/i,sad:/sad|sorrow|cry|困|悲/i,surprised:/surprise|shock|驚|びっくり/i,
+ blink:/^(vrc\.)?blink$|eye.?close|fcl_eye_close$|まばたき/i,winkLeft:/wink|blink.*(left|_l\b)|ウィンク/i,aa:/vrc\.v_aa|^aa?$|fcl_mth_a$|mouth.?a$|jawopen|^あ$/i,oh:/vrc\.v_oh|fcl_mth_o$|mouth.?o$|^お$/i,ee:/vrc\.v_(e|ee|ih)$|fcl_mth_e$|mouth.?e$|^え$/i};
+const VRMNAME={happy:'happy',angry:'angry',sad:'sad',surprised:'surprised',blink:'blink',winkLeft:'blinkLeft',aa:'aa',oh:'oh',ee:'ee'};
+let face='Neutral';
+for(const n of Object.keys(FACES)){
+  const b=document.createElement('button');b.textContent=n;b.classList.toggle('on',n==='Neutral');
+  b.onclick=()=>{face=n;for(const o of $('faceBtns').children)o.classList.toggle('on',o===b);
+    if(av&&!av.draw&&Object.keys(FACES[n]).some(k=>!hasFace(k)))say(`No matching face shape for "${n}". Try the blendshape sliders below.`)};
+  $('faceBtns').append(b);
+}
+const findShape=k=>[...av.shapes.keys()].find(n=>MATCH[k]?.test(n));
+const hasFace=k=>k==='happy'&&FACES[face].winkLeft?true:(av.vrm?.expressionManager?.getExpression(VRMNAME[k])||findShape(k));
+function slider(parent,label,min,max,value,on){
+  const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');
+  s.textContent=s.title=label;Object.assign(i,{type:'range',min,max,step:(max-min)/200,value});i.oninput=()=>on(+i.value);l.append(s,i);parent.append(l);return i;
+}
+function buildShapes(){
+  shapeVals.clear();$('shapes').replaceChildren();
+  $('shapeTitle').textContent=av.shapes.size?`All blendshapes (${av.shapes.size})`:'';
+  for(const n of av.shapes.keys())slider($('shapes'),n,0,1,0,v=>shapeVals.set(n,v));
+}
+function applyFace(dt,t){
+  const want={...FACES[face]};
+  const auto=EMOTES[emote]?.face;if(face==='Neutral'&&auto&&!clip)want[auto]=1;
+  if($('blink').checked&&t%4<.14)want.blink=1;
+  if($('talk').checked)want.aa=Math.max(want.aa||0,Math.abs(sin(t*11)*sin(t*3.1)));
+  for(const k of Object.keys(VRMNAME)){const to=want[k]||0, w=(weights[k]||0);weights[k]=Math.abs(to-w)<.01?to:w+(to-w)*cl(dt*(k==='blink'?40:14))}
+  if(av.draw){av.draw(weights);return}
+  for(const list of av.shapes.values())for(const [m,i] of list)m.morphTargetInfluences[i]=0;
+  const em=av.vrm?.expressionManager;
+  for(const k of Object.keys(VRMNAME)){
+    if(em?.getExpression(VRMNAME[k]))em.setValue(VRMNAME[k],weights[k]);
+    else{const n=findShape(k);if(n)for(const [m,i] of av.shapes.get(n))m.morphTargetInfluences[i]=weights[k]}
+  }
+  em?.update();
+  for(const [n,v] of shapeVals)if(v>0)for(const [m,i] of av.shapes.get(n))m.morphTargetInfluences[i]=v;
+}
+
+/* ---------- apply pose ---------- */
+const eq=new THREE.Euler(), q=new Q(), q2=new Q(), shown={}, acc={};
+const fromDeg=(a,out=new Q())=>out.setFromEuler(eq.set(a[0]*D2R,a[1]*D2R,a[2]*D2R,'YZX'));
+function applyPose(dt){
+  const {bones,fix}=av.rig;
+  let pose,jump=0,air=false,hipMove=null,blend=cl(dt*12);
+  if(clip){const s=clip.sample(time%clip.duration);pose=s.q;hipMove=s.hip;blend=1}
+  else{
+    const e=EMOTES[emote];
+    if(e.dur&&!e.hold&&time>e.dur){play('Idle');return applyPose(dt)}
+    pose=e.f(e.hold?Math.min(time,e.dur):time);jump=pose.jump||0;air=pose.air;
+    if(emote==='Backflip'&&time>.3)blend=1;
+  }
+  for(const s of ['left','right']){
+    const g=GESTURES[(!clip&&EMOTES[emote].hand?.[s])||hand[s]];
+    g.forEach((c,i)=>curlNow[s][i]+=(c-curlNow[s][i])*cl(dt*14));
+  }
+  for(const n of BONES){
+    const b=bones[n];if(!b)continue;
+    const target=clip?q.copy(pose[n]||q2.identity()):fromDeg(pose[n]||[0,0,0],q);
+    const m=/^(left|right)(Thumb|Index|Middle|Ring|Little)/.exec(n);
+    if(m&&!(clip&&pose[n])){const c=curlNow[m[1]][FINGERS.indexOf(m[2])],k=m[1]==='left'?1:-1;
+      fromDeg(m[2]==='Thumb'?[0,c*38*k,-c*14*k]:[0,0,-c*80*k],target)}
+    (shown[n]||=new Q()).slerp(target,blend);
+    const d=new Q();if(manual[n])d.copy(manual[n]);d.multiply(shown[n]);
+    if(n==='spine')d.premultiply(fromDeg([extra.bend*.5,extra.twist*.5,extra.lean*.5],q2));
+    if(n==='chest')d.premultiply(fromDeg([extra.bend*.5,extra.twist*.5,extra.lean*.5],q2));
+    if(n==='head')d.premultiply(fromDeg([0,0,extra.head],q2));
+    (acc[n]||=new Q()).copy(b.parent?acc[b.parent]:q2.identity()).multiply(d);
+    // rest * R^-1 * A^-1 * delta * A * R keeps the math valid for A-posed arms
+    const side=armSide(n), R=b.world, out=b.o.quaternion.copy(b.local).multiply(q2.copy(R).invert());
+    if(side){const A=fix[side];if(n.endsWith('UpperArm'))out.multiply(d).multiply(A);else out.multiply(q2.copy(A).invert()).multiply(d).multiply(A)}
+    else out.multiply(d);
+    out.multiply(R);
+  }
+  // hips height comes from the legs: keep the lowest body part on the floor
+  av.holder.scale.set(1/Math.sqrt(extra.stretch),extra.stretch,1/Math.sqrt(extra.stretch));
+  av.holder.position.set(0,0,0);av.holder.updateMatrixWorld(true);
+  const hips=bones.hips;
+  if(hips&&hipMove){const p=hips.wpos.clone().add(hipMove);hips.o.parent.worldToLocal(p);hips.o.position.copy(p)}else if(hips)hips.o.position.copy(hips.pos);
+  av.holder.updateMatrixWorld(true);
+  let low=Infinity;const p=new V();
+  for(const [n,b] of Object.entries(bones)){
+    const rest=/Foot|Toes/.test(n)?b.wpos.y:/hips|head|chest|Hand|LowerLeg|LowerArm/.test(n)?.08:null;
+    if(rest!==null)low=Math.min(low,b.o.getWorldPosition(p).y-rest*extra.stretch);
+  }
+  av.holder.position.y=(air||hipMove||low===Infinity||!(bones.leftFoot||bones.rightFoot)?0:-low)+jump;
+}
+
+/* ---------- joint dots and dragging ---------- */
+const POSABLE=['hips','spine','chest','neck','head'];
+for(const s of ['left','right'])POSABLE.push(s+'UpperArm',s+'LowerArm',s+'Hand',s+'UpperLeg',s+'LowerLeg',s+'Foot');
+const dots=new THREE.Group();scene.add(dots);let selected=null,dragging=false;
+const dotGeo=new THREE.SphereGeometry(touch?.03:.022,12,8);
+function buildDots(){
+  dots.clear();
+  for(const n of POSABLE)if(av.rig.bones[n]){const m=new THREE.Mesh(dotGeo,new THREE.MeshBasicMaterial({color:0x5ee6c5,depthTest:false,transparent:true,opacity:.85}));m.renderOrder=999;m.userData.bone=n;dots.add(m)}
+}
+const pretty=n=>n.replace(/([A-Z])/g,' $1').toLowerCase().replace(/^./,c=>c.toUpperCase());
+function select(n){
+  selected=n;$('selName').textContent=n?pretty(n):'No joint selected';$('joint').replaceChildren();if(!n)return;
+  const e=new THREE.Euler().setFromQuaternion(manual[n]||new Q(),'YZX'),v=[e.x/D2R,e.y/D2R,e.z/D2R];
+  ['Bend','Twist / turn','Tilt'].forEach((l,i)=>slider($('joint'),l,-180,180,v[i],x=>{v[i]=x;manual[n]=fromDeg(v)}));
+}
+for(const [k,l,min,max] of [['bend','Bend over',-90,140],['lean','Lean sideways',-70,70],['twist','Twist',-90,90],['head','Head tilt',-60,60],['stretch','Stretch',.5,1.8]])
+  slider($('body'),l,min,max,extra[k],v=>extra[k]=v).id='x_'+k;
+function resetPose(){
+  for(const k in manual)delete manual[k];for(const k in shown)delete shown[k];
+  Object.assign(extra,{bend:0,lean:0,twist:0,head:0,stretch:1});
+  for(const k in extra)if($('x_'+k))$('x_'+k).value=extra[k];
+  select(null);play('Idle');
+}
+const ray=new THREE.Raycaster(), ptr=new THREE.Vector2();let last=[0,0];
+const el=renderer.domElement;
+el.addEventListener('pointerdown',ev=>{
+  if(!dots.visible||!ev.isPrimary)return;
+  const r=el.getBoundingClientRect();
+  // nearest dot on screen, so small dots are still easy to grab with a finger
+  let best=null,dist=ev.pointerType==='touch'?34:24;const p=new V();
+  for(const d of dots.children){p.copy(d.position).project(camera);
+    const dd=Math.hypot((p.x+1)/2*r.width-(ev.clientX-r.left),(1-p.y)/2*r.height-(ev.clientY-r.top));if(dd<dist){dist=dd;best=d}}
+  if(!best)return;
+  orbit.enabled=false;dragging=true;last=[ev.clientX,ev.clientY];select(best.userData.bone);el.setPointerCapture(ev.pointerId);
+},{capture:true});
+el.addEventListener('pointermove',ev=>{
+  if(!dragging||!ev.isPrimary)return;
+  const dx=ev.clientX-last[0],dy=ev.clientY-last[1];last=[ev.clientX,ev.clientY];
+  const len=Math.hypot(dx,dy);if(!len)return;
+  // turn the joint so the limb follows the pointer, in screen space
+  const b=av.rig.bones[selected],origin=b.o.getWorldPosition(new V());
+  const limbAxis=new V(0,1,0);const child=Object.entries(av.rig.bones).find(([,c])=>c.parent===selected);
+  if(child)limbAxis.copy(child[1].o.getWorldPosition(new V())).sub(origin).normalize();
+  const move=new V(dx,-dy,0).applyQuaternion(camera.quaternion).normalize(), toCam=camera.getWorldDirection(new V()).negate();
+  let axis=new V().crossVectors(limbAxis,move);
+  if(axis.lengthSq()<.1)axis.crossVectors(toCam,move);
+  const W=new Q().setFromAxisAngle(axis.normalize(),len*.012);
+  const P=b.parent?acc[b.parent].clone():new Q();
+  manual[selected]=P.clone().invert().multiply(W).multiply(P).multiply(manual[selected]||new Q());
+});
+for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,()=>{if(dragging){dragging=false;orbit.enabled=true;select(selected)}});
+
+/* ---------- loading files ---------- */
+const ext=f=>f.name.split('.').pop().toLowerCase();
+async function parseModel(files){
+  const main=files.find(f=>['vrm','glb','gltf','fbx'].includes(ext(f)));
+  if(!main){
+    if(files.some(f=>ext(f)==='vrca'))throw new Error("VRChat .vrca files can't be opened here. Use the avatar's .unitypackage, .vrm or .fbx.");
+    throw new Error('Choose a .unitypackage, .vrm, .fbx, .glb or .gltf file.');
+  }
+  const urls=new Map(files.map(f=>[f.name.toLowerCase(),URL.createObjectURL(f)]));
+  const manager=new THREE.LoadingManager();
+  manager.addHandler(/\.tga$/i,new TGALoader(manager));
+  manager.setURLModifier(u=>u.startsWith('data:')||u.startsWith('blob:')?u:urls.get(decodeURIComponent(u).split(/[\\/]/).pop().toLowerCase())||u);
+  const data=await main.arrayBuffer();
+  if(ext(main)==='fbx'){const root=new FBXLoader(manager).parse(data,'');return {root,animations:root.animations}}
+  const loader=new GLTFLoader(manager);loader.register(p=>new VRMLoaderPlugin(p));
+  const gltf=await loader.parseAsync(ext(main)==='gltf'?new TextDecoder().decode(data):data,'');
+  const vrm=gltf.userData.vrm;
+  if(vrm){VRMUtils.rotateVRM0(vrm);vrm.humanoid.autoUpdateHumanBones=false}
+  return {root:gltf.scene,animations:gltf.animations,vrm};
+}
+/* ---------- .unitypackage: a gzipped tar with one folder per asset ---------- */
+const unq=t=>t.trim().replace(/^(['"])(.*)\1$/,'$2');
+const clean=n=>THREE.PropertyBinding.sanitizeNodeName(n);
+// Unity's own Humanoid bone matching, stored in the model's .meta file
+function parseHuman(meta){
+  const out={};
+  for(const m of meta.matchAll(/-\s*boneName:\s*(.+?)\r?\n\s*humanName:\s*(.+?)\r?\n/g)){
+    const h=unq(m[2]).replace(/ /g,'');out[h[0].toLowerCase()+h.slice(1)]=unq(m[1]);
+  }
+  return out;
+}
+async function readPackage(file){
+  if(!self.DecompressionStream)throw new Error('This browser is too old to open .unitypackage files. Update it and try again.');
+  const bytes=new Uint8Array(await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const dec=new TextDecoder(), str=(a,n)=>dec.decode(bytes.subarray(a,a+n)).split('\0')[0];
+  const byGuid=new Map();
+  for(let at=0;at+512<=bytes.length&&bytes[at];){
+    const size=parseInt(str(at+124,12).trim()||'0',8), [guid,kind]=str(at,100).replace(/^\.\//,'').split('/');
+    if(kind){if(!byGuid.has(guid))byGuid.set(guid,{guid});byGuid.get(guid)[kind]=bytes.subarray(at+512,at+512+size)}
+    at+=512+Math.ceil(size/512)*512;
+  }
+  const assets=[...byGuid.values()].filter(a=>a.pathname&&a.asset);
+  for(const a of assets){a.path=dec.decode(a.pathname).split('\n')[0].trim();a.name=a.path.split('/').pop();
+    a.ext=a.name.split('.').pop().toLowerCase();a.meta=a['asset.meta']?dec.decode(a['asset.meta']):''}
+  const humanoid=a=>/animationType:\s*3/.test(a.meta)?1:0;
+  const models=assets.filter(a=>['fbx','vrm','glb'].includes(a.ext)).sort((a,b)=>humanoid(b)-humanoid(a)||b.asset.length-a.asset.length);
+  if(!models.length)throw new Error("This package has no model file (.fbx) inside. It may only hold extras for an avatar you import separately.");
+  const mats=new Map();
+  for(const a of assets.filter(a=>a.ext==='mat')){
+    const t=dec.decode(a.asset), c=/- _Color:\s*\{r:\s*([^,]+), g:\s*([^,]+), b:\s*([^,]+),/.exec(t);
+    mats.set(a.guid,{name:a.name.replace(/\.mat$/i,''),tex:/- _MainTex:\s*\r?\n\s*m_Texture:\s*\{[^}]*guid:\s*([0-9a-f]{32})/.exec(t)?.[1],
+      color:c&&c.slice(1,4).map(Number),cutout:+(/m_CustomRenderQueue:\s*(-?\d+)/.exec(t)?.[1]??-1)>=2450});
+  }
+  // materials assigned to each mesh inside prefabs
+  const prefab=new Map();
+  for(const a of assets.filter(a=>a.ext==='prefab')){
+    const blocks=dec.decode(a.asset).split('--- !u!'), names=new Map();
+    for(const b of blocks){const m=/^1 &(-?\d+)[\s\S]*?m_Name:\s*(.*)/.exec(b);if(m)names.set(m[1],unq(m[2]))}
+    for(const b of blocks){if(!/^(137|23) /.test(b))continue;
+      const go=/m_GameObject:\s*\{fileID:\s*(-?\d+)/.exec(b)?.[1], list=/m_Materials:\s*\r?\n((?:\s*- \{.*\r?\n)+)/.exec(b)?.[1];
+      if(list&&names.has(go))prefab.set(clean(names.get(go)),[...list.matchAll(/\{([^}]*)\}/g)].map(m=>/guid:\s*([0-9a-f]{32})/.exec(m[1])?.[1]));
+    }
+  }
+  return {models,mats,prefab,byGuid,images:assets.filter(a=>['png','jpg','jpeg','tga'].includes(a.ext))};
+}
+/* paint the model with the textures Unity's materials point to */
+async function dress(root,pkg,model){
+  const remap=new Map();
+  for(const m of model.meta.matchAll(/type: UnityEngine:Material[\s\S]*?name:\s*(.+?)\r?\n\s*second:.*?guid:\s*([0-9a-f]{32})/g))remap.set(unq(m[1]),m[2]);
+  const byName=new Map([...pkg.mats.values()].map(m=>[m.name.toLowerCase(),m]));
+  const cache=new Map(), jobs=[];
+  const texture=guid=>{
+    if(!cache.has(guid))cache.set(guid,(async()=>{
+      const a=pkg.byGuid.get(guid);if(!a?.asset||!['png','jpg','jpeg','tga'].includes(a.ext))return null;
+      let t;
+      if(a.ext==='tga'){const d=new TGALoader().parse(a.asset.slice().buffer);t=new THREE.DataTexture(d.data,d.width,d.height);
+        t.flipY=d.flipY;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.needsUpdate=true}
+      else t=await new THREE.TextureLoader().loadAsync(URL.createObjectURL(new Blob([a.asset],{type:a.ext==='png'?'image/png':'image/jpeg'})));
+      t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;return t;
+    })().catch(()=>null));
+    return cache.get(guid);
+  };
+  let done=0,total=0;
+  root.traverse(mesh=>{if(!mesh.isMesh)return;
+    [].concat(mesh.material).forEach((mat,i)=>{total++;
+      const u=pkg.mats.get(pkg.prefab.get(mesh.name)?.[i])||pkg.mats.get(remap.get(mat.name))||byName.get(mat.name.toLowerCase());
+      const image=u?.tex||pkg.images.find(a=>a.name.replace(/\.\w+$/,'').toLowerCase()===mat.name.toLowerCase())?.guid;
+      jobs.push((async()=>{
+        const t=image&&await texture(image);
+        if(!u&&!t)return;
+        if(t){mat.map=t;done++}
+        if(u?.color)mat.color.setRGB(...u.color.map(v=>Math.min(v,1)),THREE.SRGBColorSpace);else mat.color.set(0xffffff);
+        if(u?.cutout){mat.alphaTest=.4;mat.side=THREE.DoubleSide}
+        mat.transparent=false;mat.opacity=1;if(mat.shininess!==undefined)mat.shininess=0;mat.needsUpdate=true;
+      })());
+    });
+  });
+  await Promise.all(jobs);
+  return {done,total};
+}
+const packages=new Map();
+let modelIndex=0;
+let lastFiles=null, picked={}, nodes=[];
+async function loadAvatar(files){
+  say('Loading avatar…');
+  try{
+    const bundle=files.find(f=>ext(f)==='unitypackage');
+    let pkg, model, parts=files, meta='', painted;
+    if(bundle){
+      if(!packages.has(bundle))packages.set(bundle,await readPackage(bundle));
+      pkg=packages.get(bundle);model=pkg.models[modelIndex];meta=model.meta;
+      parts=[new File([model.asset],model.name),...pkg.images.map(a=>new File([a.asset],a.name))];
+      const pick=$('modelPick');pick.hidden=pkg.models.length<2;
+      pick.replaceChildren(...pkg.models.map((a,i)=>new Option(a.name,i)));pick.value=modelIndex;
+    }else{
+      $('modelPick').hidden=true;
+      const m=files.find(f=>ext(f)==='meta');if(m)meta=await m.text();
+    }
+    const {root,vrm}=await parseModel(parts);
+    if(pkg)painted=await dress(root,pkg,model);
+    let map;
+    const list=[];root.traverse(o=>{if(o!==root&&o.name&&!o.isMesh)list.push(o)});
+    if(vrm){map={};for(const n of BONES){const vn=n.includes('Thumb')?n.replace('ThumbProximal','ThumbMetacarpal').replace('ThumbIntermediate','ThumbProximal'):n;
+      const node=vrm.humanoid.getRawBoneNode(vn);if(node)map[n]=node}}
+    else{
+      map=findBones(root);
+      const unity={};
+      for(const [n,bone] of Object.entries(parseHuman(meta))){
+        const node=BONES.includes(n)&&list.find(o=>clean(o.userData.name||o.name)===clean(bone));if(node)unity[n]=node}
+      // Unity's matching wins over guesses
+      const used=new Set(Object.values(unity));
+      for(const [n,o] of Object.entries(map))if(used.has(o))delete map[n];
+      Object.assign(map,unity);
+    }
+    for(const [n,i] of Object.entries(picked)){if(i<0)delete map[n];else map[n]=list[i]}
+    lastFiles=files;nodes=list;
+    const names=Object.fromEntries(Object.entries(map).map(([n,o])=>[n,list.indexOf(o)]));
+    setAvatar(root,map,{vrm});
+    buildBoneList(names);
+    const missing=CORE.filter(n=>!map[n]&&!['spine','chest'].includes(n));
+    if(!av.skinned){say("This model has no skinned skeleton (its parts are separate pieces), so they can come apart when bent. Bind the mesh to an armature in Blender or Unity first.",true);return}
+    say(missing.length?`Loaded, but these bones weren't recognised: ${missing.map(pretty).join(', ')}. Pick them in the Bones tab.`:`Loaded ${model?.name||files.find(f=>ext(f)!=='meta').name}. ${av.shapes.size} face shapes found.${painted?` Textured ${painted.done} of ${painted.total} materials.`:''}${av.joined?` Joined ${av.joined} extra outfit bones.`:''}`,missing.length>0);
+  }catch(e){console.error(e);say(e.message||'That file could not be loaded.',true)}
+}
+function buildBoneList(current){
+  $('boneList').replaceChildren();
+  for(const n of CORE){
+    const l=document.createElement('label'),t=document.createElement('span'),sel=document.createElement('select');
+    t.textContent=t.title=pretty(n);sel.dataset.bone=n;sel.add(new Option('(none)',-1));
+    nodes.forEach((o,i)=>sel.add(new Option(o.userData.name||o.name,i)));
+    sel.value=current[n]??-1;
+    sel.onchange=()=>{picked[n]=+sel.value;loadAvatar(lastFiles)};
+    l.append(t,sel);$('boneList').append(l);
+  }
+  $('copyBones').hidden=false;$('boneNames').hidden=true;
+}
+$('copyBones').onclick=()=>{
+  const depth=o=>o.parent?1+depth(o.parent):0, base=Math.min(...nodes.map(depth));
+  const text=nodes.map(o=>'-'.repeat(depth(o)-base)+(o.userData.name||o.name)).join('\n');
+  const show=()=>{$('boneNames').hidden=false;$('boneNames').value=text;$('boneNames').select();say('Select the text below and copy it.')};
+  navigator.clipboard?navigator.clipboard.writeText(text).then(()=>say('Bone names copied.'),show):show();
+};
+$('avatar').onchange=ev=>{
+  const files=[...ev.target.files];ev.target.value='';if(!files.length)return;
+  picked={};modelIndex=0;packages.clear();loadAvatar(files);
+};
+$('modelPick').onchange=ev=>{picked={};modelIndex=+ev.target.value;loadAvatar(lastFiles)};
+
+/* retarget an FBX/GLB clip: record each bone's change from its rest pose */
+function makeClip(root,anim){
+  const holder=new THREE.Group();holder.add(root);
+  const map=findBones(root), rig=makeRig(holder,map);
+  if(!rig.bones.hips||!rig.bones.leftUpperArm)throw new Error('No humanoid skeleton was recognised in that animation.');
+  const mixer=new THREE.AnimationMixer(root);mixer.clipAction(anim).play();
+  const hipRest=rig.bones.hips.wpos, size=new THREE.Box3().setFromPoints(Object.values(rig.bones).map(b=>b.wpos)), scale=1.4/((size.max.y-size.min.y)||1);
+  const frames=[],n=Math.min(Math.ceil(anim.duration*30),3600);
+  for(let i=0;i<=n;i++){
+    mixer.setTime(Math.min(i/30,anim.duration-1e-4));holder.updateMatrixWorld(true);
+    const world={},local={};
+    for(const [name,b] of Object.entries(rig.bones)){
+      const w=b.o.getWorldQuaternion(new Q()).multiply(b.world.clone().invert()), side=armSide(name);
+      if(side)w.multiply(rig.fix[side].clone().invert());
+      world[name]=w;local[name]=(b.parent?world[b.parent].clone().invert():new Q()).multiply(w);
+    }
+    frames.push({q:local,hip:rig.bones.hips.o.getWorldPosition(new V()).sub(hipRest).multiplyScalar(scale)});
+  }
+  return {duration:anim.duration,sample:t=>frames[Math.min(Math.round(t*30),frames.length-1)]};
+}
+$('anim').onchange=async ev=>{
+  const files=[...ev.target.files];ev.target.value='';
+  for(const f of files){
+    say(`Reading ${f.name}…`);
+    try{
+      const {root,animations}=await parseModel([f]);
+      const anim=[...animations].sort((a,b)=>b.duration-a.duration)[0];
+      if(!anim||!anim.duration)throw new Error(`${f.name} has no animation in it.`);
+      const c=makeClip(root,anim), name=f.name.replace(/\.\w+$/,'')+(custom.length?` ${custom.length+1}`:'');
+      custom.push(c);emoteButton(name,'animBtns',c);play(name,c);say(`Playing ${name}.`);
+    }catch(e){console.error(e);say(e.message,true)}
+  }
+};
+
+/* ---------- UI + loop ---------- */
+$('reset').onclick=()=>{resetPose();say('Pose reset.')};
+$('dots').onclick=()=>{dots.visible=!dots.visible;$('dots').classList.toggle('on',dots.visible)};
+document.querySelector('nav').onclick=ev=>{const tab=ev.target.dataset.tab;if(!tab)return;
+  for(const b of ev.currentTarget.children)b.classList.toggle('on',b===ev.target);
+  for(const s of document.querySelectorAll('section'))s.hidden=s.id!==tab};
+new ResizeObserver(()=>{const r=$('stage').getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;
+  camera.fov=camera.aspect<1?40:32;camera.updateProjectionMatrix()}).observe($('stage'));
+const m=mannequin();setAvatar(m.root,m.map,{draw:m.draw});
+say('This is a practice mannequin. Upload your own avatar, or try an emote.');
+const clock=new THREE.Clock();let life=0;
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),.05);life+=dt;time+=dt*+$('speed').value;
+  applyPose(dt);applyFace(dt,life);av.vrm?.springBoneManager?.update(dt);av.vrm?.nodeConstraintManager?.update();
+  if(dots.visible)for(const d of dots.children){av.rig.bones[d.userData.bone].o.getWorldPosition(d.position);d.material.color.set(d.userData.bone===selected?0xff7eb6:0x5ee6c5)}
+  orbit.update();renderer.render(scene,camera);
+});
+window.__test={parseHuman,findBones,setAvatar,mapByName,THREE,get av(){return av},play,setTime:v=>time=v};
+</script>
+
+</body></html>
